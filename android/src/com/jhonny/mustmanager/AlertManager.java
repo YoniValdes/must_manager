@@ -39,7 +39,9 @@ final class AlertManager {
     // De día, la red se reconoce por el SALTO: la potencia sube de golpe (en segundos) y se queda arriba.
     // Con la batería casi llena la red carga poco (250–400 W), así que mirar solo el nivel no basta
     // (26-nov-2026: volvió la red con la batería al 85 % cargando 777 W y la app siguió en "Sin corriente").
-    private static final double GRID_JUMP_MIN_W = 450, GRID_JUMP_PANELS = 0.55;
+    // El salto debe superar los W de los paneles: el sol solo (de todo nublado a pleno sol) nunca sube tanto.
+    // Con 0,55 saltaba al salir el sol tras una nube (4-dic-2026: "Llegó la corriente · cargando a 396 W").
+    private static final double GRID_JUMP_MIN_W = 450, GRID_JUMP_PANELS = 1.0;
     private static final long CONN_LOST_MS = 5 * MIN;
 
     private final Context ctx;
@@ -213,8 +215,9 @@ final class AlertManager {
 
     /**
      * De día y sin red: la media de los últimos 20 s supera a la de 25–50 s antes en más de
-     * max(450 W, 55 % de los paneles) y se mantiene arriba 1 min → volvió la red. El sol no da saltos así
-     * salvo una nube que se aparta de golpe con los paneles a tope (raro); por eso también hay un botón
+     * max(450 W, 100 % de los paneles) y se mantiene arriba 1 min → volvió la red. El sol solo no puede subir
+     * más que lo que dan los paneles; la red sí (carga y además deja de salir el consumo de la casa). Si la red
+     * llega con la batería casi llena puede no superarlo; por eso también hay un botón
      * "Ya volvió" en la pantalla. Devuelve true si acaba de confirmar la llegada.
      */
     private boolean checkGridJump(BmsProtocol.Basic b, Settings s, long now, boolean notify) {

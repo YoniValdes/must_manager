@@ -10,6 +10,12 @@
  */
 window.CHANGELOG = [
   {
+    version: "0.24",
+    items: [
+      ["fix", "Ya no avisa de que «llegó la corriente» cuando solo sale el sol fuerte tras unas nubes."]
+    ]
+  },
+  {
     version: "0.23",
     items: [
       ["new", "Ayuda en cada tarjeta: toca el «?» de su esquina y un globo te explica qué mide y cómo leerla."],

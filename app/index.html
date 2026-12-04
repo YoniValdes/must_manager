@@ -1969,7 +1969,7 @@
   // nunca supera a los paneles, pero su llegada es un salto vertical de la potencia (26-nov-2026).
   function gridEvents(rows, from) {
     var panels = (settingsCache && settingsCache.panelsW) || 1020, sr = SUNRISE.split(":"), ss = SUNSET.split(":");
-    var jump = Math.max(450, panels * 0.55), w1 = null, w2 = null, jumpBase = null;
+    var jump = Math.max(450, panels * 1.0), w1 = null, w2 = null, jumpBase = null;
     var on = null, streak = 0, cand = 0, prev = null, ev = [];
     rows.forEach(function (r) {
       if (prev !== null && r[0] - prev > GAP_MS) { streak = 0; w1 = w2 = null; jumpBase = null; } // tras un hueco no se confirma nada a medias
