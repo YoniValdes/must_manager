@@ -58,8 +58,10 @@ $sources = Get-ChildItem -Recurse "$here\src", "$build\gen" -Filter *.java | For
 Run "$JDK\bin\javac.exe" (@("-nowarn", "-encoding", "UTF-8", "--release", "8", "-cp", $AJ, "-d", "$build\obj") + $sources)
 
 Write-Host "3/6 DEX (d8)"
-$classes = Get-ChildItem -Recurse "$build\obj" -Filter *.class | ForEach-Object { $_.FullName }
-Run "$BT\d8.bat" (@("--release", "--min-api", "24", "--lib", $AJ, "--output", "$build\dex") + $classes)
+# Las clases van juntas en un .jar: pasarlas una a una a d8.bat superaba el límite de ~8000 caracteres
+# de una orden de Windows con las rutas largas de GitHub Actions (4-dic-2026, "The input line is too long").
+Run "$JDK\bin\jar.exe" @("cf", "$build\classes.jar", "-C", "$build\obj", ".")
+Run "$BT\d8.bat" @("--release", "--min-api", "24", "--lib", $AJ, "--output", "$build\dex", "$build\classes.jar")
 
 Write-Host "4/6 Empaquetar classes.dex y la interfaz (assets/www)"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
