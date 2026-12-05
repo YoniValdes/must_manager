@@ -2063,13 +2063,19 @@
     // "Volvió" a la izquierda de su línea y "Se fue" a la derecha. Si aun así dos etiquetas se pisan (un corte
     // corto: "Se fue 11:07" y "Volvió 13:47" muy juntas), la segunda baja una fila.
     var vis = zoomRange ? [zoomRange.a, zoomRange.b] : [from, now];
-    var pxPerMs = ($("chart").clientWidth || 600) * 0.86 / Math.max(1, vis[1] - vis[0]), LABEL_PX = 84, rowsUsed = [];
+    // Si la etiqueta no cabe a su lado (un corte de hace pocos minutos, pegado al borde derecho), va al otro
+    // lado de su línea: el texto siempre hacia dentro de la gráfica (4-dic-2026).
+    var plotW = Math.max(100, ($("chart").clientWidth || 600) - 110); // grid: left 64 + right 46
+    var pxPerMs = plotW / Math.max(1, vis[1] - vis[0]), LABEL_PX = 84, rowsUsed = [];
     var evMarks = evs.map(function (e) {
-      var x = (e.t - vis[0]) * pxPerMs, span = e.kind === "out" ? [x, x + LABEL_PX] : [x - LABEL_PX, x], row = 0;
+      var x = (e.t - vis[0]) * pxPerMs, right = e.kind === "out";
+      if (right && x + LABEL_PX > plotW + 40) right = false;
+      else if (!right && x - LABEL_PX < -60) right = true;
+      var span = right ? [x, x + LABEL_PX] : [x - LABEL_PX, x], row = 0;
       while ((rowsUsed[row] || []).some(function (s) { return span[0] < s[1] + 6 && s[0] < span[1] + 6; })) row++;
       (rowsUsed[row] = rowsUsed[row] || []).push(span);
       return { value: [e.t, 1 - row * 0.14], label: { formatter: (e.kind === "out" ? "⚡ Se fue " : "🔌 Volvió ") + fmtClock(new Date(e.t)),
-        color: e.kind === "out" ? "#f87171" : "#38bdf8", position: e.kind === "out" ? "right" : "left" } };
+        color: e.kind === "out" ? "#f87171" : "#38bdf8", position: right ? "right" : "left" } };
     });
     var OUT_C = "#ef4444", BACK_C = "#38bdf8";
     chart.setOption({
@@ -3029,11 +3035,13 @@
       tempC: [30.1, 29.8, null, null, null, null, null, null] });
     window.bms({ type: "status", hex: "02 00 80 04 06 00 00 00 00 00 00 00 00" });
     // Historial simulado de 3 h (solo en la demo) para ver la gráfica y la tarjeta de la noche.
-    var now = Date.now(), rows = [], soc = 96, seed = 3;
+    // ?corte=N: la red carga hasta hace N minutos y luego se va (prueba de la etiqueta «Se fue» junto al borde).
+    var now = Date.now(), rows = [], soc = 96, seed = 3, cutMin = +((/[?&]corte=(\d+)/.exec(location.search) || [])[1] || 0);
     function rnd() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
     for (var t = now - 3 * HOUR; t <= now; t += BUCKET) {
       var k = (t - (now - 3 * HOUR)) / (3 * HOUR);
       var w = k > 0.45 && k < 0.6 ? 950 + rnd() * 80 : -(380 + rnd() * 220 + (rnd() < 0.08 ? 600 : 0));
+      if (cutMin && t > now - cutMin * 60000 - HOUR) w = t < now - cutMin * 60000 ? 1200 + rnd() * 80 : -(380 + rnd() * 220);
       soc = Math.max(10, Math.min(100, soc + w / 280 / 26.5 / 60 * 100));
       rows.push([t, soc, w, w < 0 ? -w / 60 : 0, w > 0 ? w / 60 : 0, 14, w, w]);
     }
