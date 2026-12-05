@@ -10,11 +10,16 @@
  */
 window.CHANGELOG = [
   {
-    version: "0.24",
+    version: "0.25",
     items: [
-      ["fix", "Ya no avisa de que «llegó la corriente» cuando solo sale el sol fuerte tras unas nubes."],
       ["fix", "Gráfica: se marca «Se fue» también cuando la batería estaba llena, y su texto ya no se corta en el borde."],
       ["fix", "Estado del BMS: ya no dice que balancea una celda que tu batería no tiene."]
+    ]
+  },
+  {
+    version: "0.24",
+    items: [
+      ["fix", "Ya no avisa de que «llegó la corriente» cuando solo sale el sol fuerte tras unas nubes."]
     ]
   },
   {
