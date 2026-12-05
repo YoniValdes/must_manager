@@ -1983,7 +1983,9 @@
       }
       if (jumpBase !== null && (on !== false || night || r[2] < jumpBase + jump * 0.6)) jumpBase = null;
       w2 = w1; w1 = r[2];
-      var gridNow = r[2] > (night ? 150 : panels * 1.03) || jumpBase !== null, disNow = r[2] < -100;
+      // De noche, la batería en reposo (≥ −20 W) también es red: sin red el inversor siempre gasta algo
+      // (≥ 30 W). Así se reconoce la red con la batería llena, que no carga (4-dic-2026: no salía «Se fue»).
+      var gridNow = r[2] > (night ? 150 : panels * 1.03) || jumpBase !== null || (night && r[2] >= -20), disNow = r[2] < -100;
       var want = on === true ? disNow : gridNow; // ¿cambia el estado?
       if (on === null) want = gridNow || disNow;
       if (want) { if (!streak) cand = r[0]; streak++; } else streak = 0;
