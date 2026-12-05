@@ -38,7 +38,7 @@
     }
   }
 
-  function decode(hex) {
+  function decode(hex, cells) {
     var b = bytes(hex);
     if (b.length < 10) return null;
     var r = {
@@ -59,7 +59,9 @@
     }
     bitsOf(FAULTS, b[5], 5, "", r.faults, r.unknown);
     // Balanceo (PACE): un bit por celda; byte 7 = celdas 1–8, byte 6 = celdas 9–16. Por confirmar.
-    for (var c = 0; c < 16; c++) {
+    // Solo las celdas que tiene la batería: con la red cargando fuerte, en 8S llega el bit de la «celda 13»
+    // (byte 6 bit 4), que no existe; su significado real es desconocido y no se muestra (4-dic-2026).
+    for (var c = 0; c < Math.min(16, cells || 16); c++) {
       var v = c < 8 ? b[7] : b[6];
       if (v & (1 << (c % 8))) r.balancing.push(c + 1);
     }

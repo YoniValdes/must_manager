@@ -27,6 +27,11 @@ s = D("02 00 00 0E 06 00 00 24 00 00 00 00 00");
 check(JSON.stringify(s.balancing) === "[3,6]", "balanceo de celdas 3 y 6: " + JSON.stringify(s.balancing));
 s = D("02 00 00 0E 06 00 00 00 00 00 00 01 00");
 check(s.unknown.length === 1 && s.unknown[0].byte === 11, "bit desconocido en el byte 11 detectado");
+console.log("Red cargando fuerte en 8S (byte 6 bit 4 = «celda 13», 26-nov)");
+s = global.window.BmsStatus.decode("02 00 00 26 06 00 10 00 00 00 00 00 00", 8);
+check(s.balancing.length === 0, "en 8S no sale la celda 13: " + JSON.stringify(s.balancing));
+s = global.window.BmsStatus.decode("02 00 00 26 06 00 10 00 00 00 00 00 00", 16);
+check(JSON.stringify(s.balancing) === "[13]", "en 16S sí: " + JSON.stringify(s.balancing));
 check(D("02 00") === null, "trama corta → null");
 
 console.log(fails ? `\n${fails} FALLOS` : "\nTODO CORRECTO");

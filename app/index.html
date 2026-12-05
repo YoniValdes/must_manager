@@ -911,7 +911,7 @@
 
 <script src="vendor/echarts.min.js"></script>
 <script src="webble.js?v=3"></script>
-<script src="status.js?v=3"></script>
+<script src="status.js?v=4"></script>
 <script src="changelog.js?v=15"></script>
 <script>
 (function () {
@@ -2196,7 +2196,7 @@
   }
   function renderStatus(hex) {
     $("statushex").textContent = hex;
-    var s = window.BmsStatus && window.BmsStatus.decode(hex);
+    var s = window.BmsStatus && window.BmsStatus.decode(hex, batt.cells);
     if (!s) return;
     $("stCharge").innerHTML = s.chargeAllowed ? stLine(true, "Permitida") :
       stLine(false, s.full ? "Cortada: batería llena" : "Cortada por el BMS");
