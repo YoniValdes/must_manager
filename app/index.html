@@ -1103,7 +1103,10 @@
     var start = 0;
     for (var j = samples.length - 1; j >= 0; j--) {
       var a = samples[j].a;
-      if ((dir < 0 && a >= IDLE_A) || (dir > 0 && a <= -IDLE_A)) { start = j + 1; break; }
+      // Descargando, el reposo también corta: sin red el inversor siempre gasta ≥ 30 W (≈ −1,1 A),
+      // así que una lectura en reposo es de antes del corte (batería llena con la red, 30-dic-2026:
+      // 25 min a 0 W bajaban la media a 89 W con la casa a 550 W → «70 h»).
+      if ((dir < 0 && a > -IDLE_A) || (dir > 0 && a <= -IDLE_A)) { start = j + 1; break; }
     }
     return start < samples.length ? samples.slice(start) : samples.slice(-1);
   }

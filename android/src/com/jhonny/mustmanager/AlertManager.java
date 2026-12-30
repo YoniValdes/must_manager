@@ -253,7 +253,9 @@ final class AlertManager {
         while (it.hasNext()) {
             double[] r = it.next();
             if (now - r[0] > spanMs) break;
-            if ((dir < 0 && r[1] >= IDLE_A) || (dir > 0 && r[1] <= -IDLE_A)) break; // empieza el tramo anterior
+            // Empieza el tramo anterior. Descargando, el reposo también corta: sin red el inversor
+            // gasta siempre ≥ 30 W, así que el reposo es de antes del corte (batería llena, 30-dic-2026).
+            if ((dir < 0 && r[1] > -IDLE_A) || (dir > 0 && r[1] <= -IDLE_A)) break;
             a += r[1];
             w += r[2];
             first = r[0];
