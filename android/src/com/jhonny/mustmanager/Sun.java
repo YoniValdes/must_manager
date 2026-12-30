@@ -64,6 +64,24 @@ final class Sun {
         return new long[] {rise, set};
     }
 
+    /**
+     * Altura del Sol sobre el horizonte (grados; negativa = de noche) en el instante t (ms UTC).
+     * Fórmula simplificada (~0,5°), suficiente para saber cuánto pueden dar los paneles a esa hora.
+     */
+    static double elevation(double lat, double lon, long t) {
+        double n = t / 86400000.0 + 2440587.5 - 2451545.0; // días desde el año 2000
+        double l = mod360(280.46 + 0.9856474 * n);
+        double g = Math.toRadians(357.528 + 0.9856003 * n);
+        double lam = Math.toRadians(l + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g));
+        double eps = Math.toRadians(23.439);
+        double dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+        double ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+        double gmst = mod360(280.46061837 + 360.98564736629 * n);
+        double ha = Math.toRadians(gmst + lon) - ra;
+        double la = Math.toRadians(lat);
+        return Math.toDegrees(Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)));
+    }
+
     private static double mod360(double v) {
         v %= 360;
         return v < 0 ? v + 360 : v;

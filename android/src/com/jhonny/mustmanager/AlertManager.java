@@ -31,17 +31,8 @@ final class AlertManager {
     private static final long ALARM_TEST_MS = 15000L;
     private static final long MIN = 60000L, HOUR = 3600000L;
 
-    // Detección de la red: cuánto tiene que durar la condición y con qué potencia (W, media de 1 min).
-    private static final long GRID_CONFIRM_MS = MIN;
-    static final double GRID_ON_NIGHT_W = 150;   // de noche cualquier carga real es la red
-    static final double GRID_ON_DAY_MARGIN = 1.03; // de día, algo más de lo que pueden dar los paneles
-    private static final double GRID_OFF_W = -100;       // la batería vuelve a descargar → se fue la red
-    // De día, la red se reconoce por el SALTO: la potencia sube de golpe (en segundos) y se queda arriba.
-    // Con la batería casi llena la red carga poco (250–400 W), así que mirar solo el nivel no basta
-    // (26-nov-2026: volvió la red con la batería al 85 % cargando 777 W y la app siguió en "Sin corriente").
-    // El salto debe superar los W de los paneles: el sol solo (de todo nublado a pleno sol) nunca sube tanto.
-    // Con 0,55 saltaba al salir el sol tras una nube (4-dic-2026: "Llegó la corriente · cargando a 396 W").
-    private static final double GRID_JUMP_MIN_W = 450, GRID_JUMP_PANELS = 1.0;
+    /** Solo se avisa de los cambios de la red recientes (no de los que salen al repasar el historial). */
+    private static final long GRID_NOTIFY_MS = 30 * MIN;
     private static final long CONN_LOST_MS = 5 * MIN;
 
     private final Context ctx;
@@ -54,13 +45,7 @@ final class AlertManager {
     private final ArrayDeque<double[]> window = new ArrayDeque<double[]>();
 
     private boolean socWarned, socCriticalWarned;
-    private boolean gridOn;
-    private long gridSince, gridCondSince, dischargeSince;
-    /** Salto de potencia de día pendiente de confirmar (ver checkGridJump). */
-    private long jumpAt;
-    private double jumpBaseW;
-    private int gridSoc0;
-    /** Horas del apagón guardadas (sobreviven a cerrar la app); de aquí sale también gridOn al arrancar. */
+    /** Llegadas y cortes de la red (los decide GridDetector con las lecturas guardadas). */
     private final GridWatch grid;
     private boolean sunriseAlerted;
     private long sunriseAlertAt, sunriseReachAlerted;
@@ -71,10 +56,7 @@ final class AlertManager {
         this.nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         this.alarm = new AlarmPlayer(ctx);
         this.grid = new GridWatch(ctx);
-        grid.recoverFromHistory(System.currentTimeMillis()); // recién instalada: lo que diga la gráfica
-        gridOn = grid.gridOn();
-        gridSince = grid.onSince();
-        gridSoc0 = grid.onSoc();
+        grid.startCatchUp(); // lecturas que el detector aún no ha visto (o todo el historial, la primera vez)
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Alertas de la batería", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("Batería baja, llegada y corte de la corriente, previsión del amanecer y conexión");
@@ -87,18 +69,19 @@ final class AlertManager {
     void onReading(BmsProtocol.Basic b) {
         long now = System.currentTimeMillis();
         Settings s = Settings.load(ctx);
-        // Tras un hueco sin lecturas, lo que se estaba confirmando antes ya no vale.
-        if (!window.isEmpty() && now - window.peekLast()[0] > GridWatch.GAP_MS) {
-            gridCondSince = 0;
-            dischargeSince = 0;
-        }
         window.addLast(new double[]{now, b.currentA, b.voltageV * b.currentA});
         while (!window.isEmpty() && now - window.peekFirst()[0] > SUNRISE_AVG_MS) window.removeFirst();
 
         connectionOk();
         if (s.socAlerts) checkSoc(b, s);
-        grid.onReading(now, b.soc, b.currentA);
-        checkGrid(b, s, now, s.gridAlerts);
+        // La detección va siempre (el apagón de la pantalla y el widget la necesitan); el aviso, si está activado.
+        int soc0 = grid.onSoc();
+        long since0 = grid.onSince();
+        for (GridDetector.Event e : grid.onReading(now)) {
+            if (s.gridAlerts && now - e.t < GRID_NOTIFY_MS) notifyGrid(e, b, since0, soc0);
+            since0 = grid.onSince();
+            soc0 = grid.onSoc();
+        }
         if (s.sunriseAlerts) checkSunrise(b, s, now);
         else sunriseAlerted = false;
     }
@@ -123,8 +106,6 @@ final class AlertManager {
         nm.cancel(ID_CONN);
         stopAlarm();
         window.clear();
-        gridCondSince = 0;
-        dischargeSince = 0;
     }
 
     void test() {
@@ -174,106 +155,22 @@ final class AlertManager {
 
     // ------------------------------------------------------------------ red eléctrica
 
-    /**
-     * Detecta la llegada y el corte de la red siempre (el apagón de la pantalla y el widget lo necesitan);
-     * la notificación solo sale si el usuario tiene activada la alerta.
-     */
-    private void checkGrid(BmsProtocol.Basic b, Settings s, long now, boolean notify) {
-        if (checkGridJump(b, s, now, notify)) return;
-        double[] avg = average(now, MIN);
-        if (avg == null || avg[2] < 50000) return; // menos de ~1 min de datos
-        double w = avg[1];
-        // Sin red conocida y descargando: si no se sabe nada de antes (recién instalada), apagón de hora desconocida.
-        if (!gridOn && w < GRID_OFF_W) {
-            if (dischargeSince == 0) dischargeSince = now;
-            if (now - dischargeSince >= GRID_CONFIRM_MS) grid.onDischarging(now);
+    private void notifyGrid(GridDetector.Event e, BmsProtocol.Basic b, long onSince, int onSoc) {
+        String at = clock.format(new Date(e.t));
+        double w = b.voltageV * b.currentA;
+        if (e.back) {
+            alert(ID_GRID, "⚡ Llegó la corriente", (e.approx ? "Antes de las " : "A las ") + at + " · cargando a "
+                + Math.round(Math.max(0, w)) + " W · SOC " + b.soc + " %");
         } else {
-            dischargeSince = 0;
+            String stay = onSince > 0 && onSince < e.t ? "Estuvo " + duration(e.t - onSince) + " · SOC " + onSoc + " → " + b.soc + " %. " : "";
+            alert(ID_GRID, "🔌 Se fue la corriente", "A las " + at + ". " + stay
+                + (w < -50 ? "Ahora consumiendo " + Math.round(-w) + " W de la batería." : "Recuerda cambiar el transfer si hace falta."));
         }
-        boolean cond = gridOn ? w < GRID_OFF_W : w > (s.isNight(now) ? GRID_ON_NIGHT_W : s.panelsW * GRID_ON_DAY_MARGIN);
-        if (!cond) {
-            gridCondSince = 0;
-            return;
-        }
-        if (gridCondSince == 0) gridCondSince = now;
-        if (now - gridCondSince < GRID_CONFIRM_MS) return;
-        long condStart = gridCondSince;
-        gridCondSince = 0;
-        if (!gridOn) {
-            gridOn = true;
-            gridSince = now - GRID_CONFIRM_MS;
-            gridSoc0 = b.soc;
-            grid.onGridOn(now, gridSince, b.soc);
-            if (notify) alert(ID_GRID, "⚡ Llegó la corriente", "Cargando a " + Math.round(w) + " W · SOC " + b.soc + " %");
-        } else {
-            gridOn = false;
-            grid.onGridOff(now, condStart);
-            if (notify) alert(ID_GRID, "🔌 Se fue la corriente", "Estuvo " + duration(now - gridSince) + " · SOC " + gridSoc0
-                + " → " + b.soc + " %. Ahora consumiendo " + Math.round(-w) + " W de la batería.");
-        }
-    }
-
-    /**
-     * De día y sin red: la media de los últimos 20 s supera a la de 25–50 s antes en más de
-     * max(450 W, 100 % de los paneles) y se mantiene arriba 1 min → volvió la red. El sol solo no puede subir
-     * más que lo que dan los paneles; la red sí (carga y además deja de salir el consumo de la casa). Si la red
-     * llega con la batería casi llena puede no superarlo; por eso también hay un botón
-     * "Ya volvió" en la pantalla. Devuelve true si acaba de confirmar la llegada.
-     */
-    private boolean checkGridJump(BmsProtocol.Basic b, Settings s, long now, boolean notify) {
-        if (gridOn || s.isNight(now)) {
-            jumpAt = 0;
-            return false;
-        }
-        double jump = Math.max(GRID_JUMP_MIN_W, s.panelsW * GRID_JUMP_PANELS);
-        if (jumpAt == 0) {
-            double pre = meanW(now - 50000, now - 25000), post = meanW(now - 20000, now);
-            if (!Double.isNaN(pre) && !Double.isNaN(post) && post - pre >= jump && post > 100) {
-                jumpAt = now - 20000;
-                jumpBaseW = pre;
-            }
-            return false;
-        }
-        double post = meanW(now - 30000, now);
-        if (Double.isNaN(post) || post < jumpBaseW + jump * 0.6 || post < 50) {
-            jumpAt = 0; // bajó otra vez: era una nube o un pico
-            return false;
-        }
-        if (now - jumpAt < GRID_CONFIRM_MS + 20000) return false;
-        long t = jumpAt;
-        jumpAt = 0;
-        gridCondSince = 0;
-        gridOn = true;
-        gridSince = t;
-        gridSoc0 = b.soc;
-        grid.onGridOn(now, t, b.soc);
-        if (notify) alert(ID_GRID, "⚡ Llegó la corriente", "Cargando a " + Math.round(post) + " W · SOC " + b.soc + " %");
-        return true;
     }
 
     /** El usuario dice en la pantalla que ya volvió la corriente (botón "Ya volvió"). */
     void markGridBack(int soc) {
-        if (gridOn) return;
-        long now = System.currentTimeMillis();
-        jumpAt = 0;
-        gridCondSince = 0;
-        gridOn = true;
-        gridSince = now;
-        gridSoc0 = soc;
-        grid.onGridOn(now, now, soc);
-    }
-
-    /** Media de la potencia (W) de las lecturas entre from y to, o NaN si hay menos de 2. */
-    private double meanW(long from, long to) {
-        double sum = 0;
-        int n = 0;
-        for (double[] r : window) {
-            if (r[0] >= from && r[0] <= to) {
-                sum += r[2];
-                n++;
-            }
-        }
-        return n < 2 ? Double.NaN : sum / n;
+        grid.markBack(System.currentTimeMillis(), soc);
     }
 
     // ------------------------------------------------------------------ amanecer

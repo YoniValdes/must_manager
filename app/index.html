@@ -1008,7 +1008,7 @@
       // Hay apagón, pero no hay ninguna lectura con corriente de antes (app cerrada o instalada durante el corte).
       el.innerHTML = "⚠️ Sin corriente, pero <b>no se puede saber desde cuándo</b>: la app estaba cerrada cuando se fue";
     } else if (grid.state === "back") {
-      el.innerHTML = "🔌 Volvió la corriente " + (/^las/.test(gridWhen(grid.back)) ? "a " : "") + gridWhen(grid.back) + " · tras <b>" +
+      el.innerHTML = "🔌 Volvió la corriente " + (grid.backApprox ? "antes de " : /^las/.test(gridWhen(grid.back)) ? "a " : "") + gridWhen(grid.back) + " · tras <b>" +
         fmtDurationText((grid.back - grid.since) / 3600000) + "</b> sin ella";
     } else if (grid.lastSeen) {
       // Si las dos horas son del mismo día, el día se dice una sola vez: "entre ayer a las 13:10 y las 14:32"
@@ -2054,7 +2054,17 @@
     for (var j = pw.length - 1; j >= 0; j--) if (pw[j][1] != null) { lastPw = pw[j]; break; }
     var liveOk = lastSoc && now - lastSoc[0] < 5 * 60000; // el punto que late solo si hay datos recientes
     // Apagones: línea vertical discontinua y etiqueta ("⚡ Se fue 00:10" en rojo, "🔌 Volvió 06:21" en azul).
-    var evs = gridEvents(rows.filter(function (r) { return r[0] >= from - 3 * HOUR; }), from);
+    // En la APK los decide Java (GridDetector, con las lecturas de 10 s) y los guarda: los mismos que el aviso
+    // y "Sin corriente". En el navegador (demo, Web Bluetooth) se calculan aquí con la regla vieja.
+    var evs = null;
+    if (window.Android && window.Android.getGridEvents) {
+      try {
+        evs = JSON.parse(window.Android.getGridEvents(from, now + 1)).map(function (e) {
+          return { t: e[0], kind: e[1] ? "back" : "out", approx: !!e[2] };
+        });
+      } catch (err) { evs = null; }
+    }
+    if (!evs) evs = gridEvents(rows.filter(function (r) { return r[0] >= from - 3 * HOUR; }), from);
     function evLines(kind, top) {
       var out = [];
       evs.forEach(function (e) { if (e.kind === kind) out.push([e.t, 0], [e.t, top], [e.t + 1, null]); });
@@ -2074,7 +2084,7 @@
       var span = right ? [x, x + LABEL_PX] : [x - LABEL_PX, x], row = 0;
       while ((rowsUsed[row] || []).some(function (s) { return span[0] < s[1] + 6 && s[0] < span[1] + 6; })) row++;
       (rowsUsed[row] = rowsUsed[row] || []).push(span);
-      return { value: [e.t, 1 - row * 0.14], label: { formatter: (e.kind === "out" ? "⚡ Se fue " : "🔌 Volvió ") + fmtClock(new Date(e.t)),
+      return { value: [e.t, 1 - row * 0.14], label: { formatter: (e.kind === "out" ? "⚡ Se fue " : e.approx ? "🔌 Antes de " : "🔌 Volvió ") + fmtClock(new Date(e.t)),
         color: e.kind === "out" ? "#f87171" : "#38bdf8", position: right ? "right" : "left" } };
     });
     var OUT_C = "#ef4444", BACK_C = "#38bdf8";

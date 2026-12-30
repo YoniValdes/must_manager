@@ -366,6 +366,12 @@ public class MainActivity extends Activity implements BmsClient.Listener, Update
             return ReadingStore.get(MainActivity.this).count((long) from, (long) to);
         }
 
+        /** Llegadas y cortes de la red guardados: [[t, back (1/0), approx (1/0)], ...] (ver GridDetector). */
+        @JavascriptInterface
+        public String getGridEvents(double from, double to) {
+            return ReadingStore.get(MainActivity.this).gridEvents((long) from, (long) to);
+        }
+
         /** Historial agrupado (ver ReadingStore.buckets). Los números de JS llegan como double. */
         @JavascriptInterface
         public String getHistory(double from, double to, double bucketMs) {

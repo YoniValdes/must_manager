@@ -21,12 +21,15 @@ public final class ReadingStore extends SQLiteOpenHelper {
     }
 
     private ReadingStore(Context ctx) {
-        super(ctx, "lecturas.db", null, 2);
+        super(ctx, "lecturas.db", null, 3);
     }
 
     /** v2: registro de la trama de estado (0A 03) cada vez que cambia, para descifrar sus bits. */
     private static final String CREATE_STATUS = "CREATE TABLE IF NOT EXISTS status_log ("
         + "ts INTEGER PRIMARY KEY, hex TEXT, soc INTEGER, a REAL)";
+    /** v3: llegadas (back = 1) y cortes (back = 0) de la red que detecta GridDetector. approx = "como muy tarde". */
+    private static final String CREATE_GRID = "CREATE TABLE IF NOT EXISTS grid_events ("
+        + "ts INTEGER PRIMARY KEY, back INTEGER, why TEXT, approx INTEGER, prev_ts INTEGER)";
 
     @Override
     public void onCreate(SQLiteDatabase db) {
@@ -47,11 +50,13 @@ public final class ReadingStore extends SQLiteOpenHelper {
             + "t_mos REAL,"
             + "t_amb REAL)");
         db.execSQL(CREATE_STATUS);
+        db.execSQL(CREATE_GRID);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) db.execSQL(CREATE_STATUS);
+        if (oldVersion < 3) db.execSQL(CREATE_GRID);
     }
 
     public void insertStatus(long ts, String hex, BmsProtocol.Basic b) {
@@ -97,10 +102,46 @@ public final class ReadingStore extends SQLiteOpenHelper {
         getWritableDatabase().insertWithOnConflict("readings", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
-    /** Lecturas desde from {ts, a, w}, de la más nueva a la más vieja (desc) o al revés. Hay que cerrar el cursor. */
-    public Cursor flow(long from, boolean desc) {
-        return getReadableDatabase().rawQuery("SELECT ts, a, w FROM readings WHERE ts >= ? ORDER BY ts " + (desc ? "DESC" : "ASC"),
-            new String[]{Long.toString(from)});
+    /** Lecturas posteriores a after {ts, w, soc}, de la más vieja a la más nueva. Hay que cerrar el cursor. */
+    public Cursor readingsAfter(long after) {
+        return getReadableDatabase().rawQuery("SELECT ts, w, soc FROM readings WHERE ts > ? ORDER BY ts",
+            new String[]{Long.toString(after)});
+    }
+
+    public void insertGridEvent(GridDetector.Event e) {
+        ContentValues v = new ContentValues();
+        v.put("ts", e.t);
+        v.put("back", e.back ? 1 : 0);
+        v.put("why", e.why);
+        v.put("approx", e.approx ? 1 : 0);
+        v.put("prev_ts", e.prevT);
+        getWritableDatabase().insertWithOnConflict("grid_events", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Último cambio de la red guardado: {ts, back (1/0)}, o null si no hay ninguno. */
+    public long[] lastGridEvent() {
+        Cursor c = getReadableDatabase().rawQuery("SELECT ts, back FROM grid_events ORDER BY ts DESC LIMIT 1", null);
+        try {
+            return c.moveToFirst() ? new long[]{c.getLong(0), c.getLong(1)} : null;
+        } finally {
+            c.close();
+        }
+    }
+
+    /** Cambios de la red entre from y to, como JSON: [[t, back (1/0), approx (1/0)], ...] */
+    public String gridEvents(long from, long to) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT ts, back, approx FROM grid_events WHERE ts >= ? AND ts < ? ORDER BY ts",
+            new String[]{Long.toString(from), Long.toString(to)});
+        StringBuilder sb = new StringBuilder("[");
+        try {
+            while (c.moveToNext()) {
+                if (sb.length() > 1) sb.append(',');
+                sb.append('[').append(c.getLong(0)).append(',').append(c.getInt(1)).append(',').append(c.getInt(2)).append(']');
+            }
+        } finally {
+            c.close();
+        }
+        return sb.append(']').toString();
     }
 
     public int count(long from, long to) {

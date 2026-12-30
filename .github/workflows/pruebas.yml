@@ -42,6 +42,12 @@ jobs:
           javac -encoding UTF-8 -d build/test android/src/com/jhonny/mustmanager/BmsProtocol.java tools/ProtocolTest.java
           java -cp build/test ProtocolTest
 
+      - name: Detector de la red (llegadas y cortes de la corriente)
+        run: |
+          mkdir -p build/grid
+          javac -encoding UTF-8 -d build/grid android/src/com/jhonny/mustmanager/GridDetector.java android/src/com/jhonny/mustmanager/Sun.java tools/GridDetectorTest.java
+          java -cp build/grid GridDetectorTest
+
       - name: Excel (.xlsx válido)
         run: |
           mkdir -p build/xlsx
