@@ -2004,6 +2004,54 @@
       window.addEventListener("resize", function () { chart.resize(); });
       // Al girar la pantalla, en cuanto cambia el tamaño de la tarjeta (antes que el aviso de giro del sistema).
       if (window.ResizeObserver) new ResizeObserver(function () { chart.resize(); }).observe($("chart"));
+      // Asas de la barra de zoom con zona de agarre invisible de ±28 px: el asa visible mide 8 px y el dedo caía
+      // al lado, sobre la barra, que ECharts toma como "toque" (salta un poco) en vez de arrastre (30-dic-2026).
+      // Si el dedo cae cerca de un asa, la arrastramos nosotros; si no, la barra funciona como siempre.
+      // Mientras tanto la página no se desplaza (si no, Chrome se quedaba el gesto).
+      var GRAB_PX = 28, zDrag = null;
+      function zGeom() {
+        var r = $("chart").getBoundingClientRect(), dz = chart.getOption().dataZoom[1] || {};
+        return { r: r, x0: r.left + 64, x1: r.right - 46, s: dz.start || 0, e: dz.end == null ? 100 : dz.end };
+      }
+      function zGrab(x, y) {
+        var g = zGeom();
+        if (y < g.r.bottom - 44 || y > g.r.bottom) return null;
+        var w = g.x1 - g.x0, hs = g.x0 + w * g.s / 100, he = g.x0 + w * g.e / 100;
+        var ds = Math.abs(x - hs), de = Math.abs(x - he);
+        if (Math.min(ds, de) > GRAB_PX) return null;
+        return { end: de < ds || (de === ds && x > he), g: g };
+      }
+      function zMove(x) {
+        var g = zDrag.g, pct = Math.max(0, Math.min(100, (x - g.x0) / (g.x1 - g.x0) * 100));
+        var minPct = chartSpan ? 20 * 60000 / (chartSpan[1] - chartSpan[0]) * 100 : 1;
+        var s = zDrag.end ? g.s : Math.min(pct, g.e - minPct), e = zDrag.end ? Math.max(pct, g.s + minPct) : g.e;
+        chart.dispatchAction({ type: "dataZoom", start: Math.max(0, s), end: Math.min(100, e) });
+      }
+      function zStop(e) { e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
+      $("chart").addEventListener("pointerdown", function (e) {
+        if (e.pointerType === "mouse") return; // con ratón las asas ya van bien
+        zDrag = zGrab(e.clientX, e.clientY);
+        if (zDrag) zStop(e);
+      }, true);
+      // En toda la ventana: si el dedo sale de la gráfica (por debajo), el asa lo sigue igual.
+      window.addEventListener("pointermove", function (e) { if (zDrag) { zStop(e); zMove(e.clientX); } }, true);
+      // Si Chrome cancela el puntero (el dedo se desvía en vertical), se sigue con los toques: el asa solo se
+      // suelta al levantar el dedo.
+      $("chart").addEventListener("pointercancel", function (e) { if (zDrag) zStop(e); }, true);
+      $("chart").addEventListener("pointerup", function (e) { if (zDrag) { zStop(e); if (e.pointerType !== "touch") zDrag = null; } }, true);
+      var onSlider = false;
+      $("chart").addEventListener("touchstart", function (e) {
+        var r = $("chart").getBoundingClientRect();
+        onSlider = e.touches.length === 1 && e.touches[0].clientY > r.bottom - 50;
+        if (zDrag) zStop(e);
+      }, { passive: true, capture: true });
+      $("chart").addEventListener("touchmove", function (e) {
+        if (onSlider) e.preventDefault();
+        if (zDrag) { zStop(e); zMove(e.touches[0].clientX); }
+      }, { passive: false, capture: true });
+      ["touchend", "touchcancel"].forEach(function (n) {
+        $("chart").addEventListener(n, function (e) { if (zDrag) zStop(e); zDrag = null; }, true);
+      });
       chart.on("datazoom", function () {
         var dz = chart.getOption().dataZoom[0];
         var a = dz.startValue, b = dz.endValue;
