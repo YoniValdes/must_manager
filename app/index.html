@@ -178,6 +178,14 @@
   /* Cabecera de la gráfica: título a la izquierda; leyenda y "↺ 24 h" a la derecha (bajan de línea si no caben). */
   .chartHead { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin-bottom: 6px; }
   .chartHead h2 { margin: 0; }
+  /* Elegir el día de la gráfica: ‹ 📅 Últimas 24 h › (el calendario es un <input type="date"> invisible encima). */
+  .chartTitleRow { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+  .dayNav { display: inline-flex; align-items: center; gap: 4px; }
+  .dayNav button, .dayPick { padding: 3px 10px; font-size: 12px; }
+  .dayNav button:disabled { opacity: .35; cursor: default; }
+  .dayPick { position: relative; display: inline-flex; align-items: center; white-space: nowrap; font-weight: 600;
+    border-radius: 999px; background: var(--line); color: var(--text); cursor: pointer; }
+  .dayPick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
   .chartHead .legend { margin: 0; gap: 12px; }
   .chartHead .zoomReset { padding: 3px 10px; font-size: 12px; }
   /* Pellizcar y arrastrar sobre la gráfica la amplía o la mueve (no la página); el desplazamiento vertical sigue. */
@@ -861,7 +869,13 @@
 
 <div class="card" id="chartCard" style="margin-bottom:14px">
   <div class="chartHead">
-    <h2 id="chartTitle">Últimas 24 horas</h2>
+    <div class="chartTitleRow"><h2 id="chartTitle">Últimas 24 horas</h2>
+      <div class="dayNav" id="dayNav" hidden>
+        <button class="secondary" id="dayPrev" aria-label="Día anterior">‹</button>
+        <label class="secondary dayPick" id="dayPick"><span id="dayLabel">📅 Últimas 24 h</span>
+          <input type="date" id="dayInput" aria-label="Elegir un día"></label>
+        <button class="secondary" id="dayNext" aria-label="Día siguiente" disabled>›</button>
+      </div></div>
     <div class="legend"><span><i style="background:#16a34a"></i>SOC (%)</span>
       <span><i style="background:#0284c7"></i>Cargando</span>
       <span><i style="background:#d97706"></i>Descargando</span>
@@ -1810,7 +1824,43 @@
       return;
     }
     renderNight(rows, now);
-    renderChart(rows, now);
+    if (dayOffset > 0) { // un día pasado completo (00:00 → 24:00); "Esta noche" sigue con los datos de ahora
+      var dr = dayRange(dayOffset), dayRows;
+      try { dayRows = JSON.parse(window.Android.getHistory(dr[0] - 3 * HOUR, dr[1], BUCKET)); } catch (e) { return; }
+      renderChart(dayRows, dr[1], dr[0]);
+    } else {
+      renderChart(rows, now);
+    }
+  }
+
+  // ---- Día de la gráfica (idea de Jhonny, 30-dic-2026): 0 = últimas 24 h en directo; 1 = ayer; 2 = anteayer…
+  var dayOffset = 0, DAY_MAX = 400;
+  function dayStart(off) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - off); return d; }
+  function dayRange(off) { var a = dayStart(off), b = new Date(a); b.setDate(b.getDate() + 1); return [a.getTime(), b.getTime()]; }
+  function fmtDay(t) { return new Date(t).toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" }); }
+  function isoDay(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function setDay(off) {
+    dayOffset = Math.max(0, Math.min(DAY_MAX, off));
+    zoomRange = null; $("zoomReset").hidden = true; // otro día: se ve entero
+    $("dayLabel").textContent = "📅 " + (dayOffset === 0 ? "Últimas 24 h" : dayOffset === 1 ? "Ayer" : fmtDay(dayStart(dayOffset)));
+    $("dayNext").disabled = dayOffset === 0;
+    $("dayPrev").disabled = dayOffset >= DAY_MAX;
+    $("dayInput").max = isoDay(dayStart(0));
+    $("dayInput").value = isoDay(dayStart(dayOffset));
+    loadHistory();
+  }
+  if (hasHistory) {
+    $("dayNav").hidden = false;
+    $("dayPrev").addEventListener("click", function () { setDay(dayOffset + 1); });
+    $("dayNext").addEventListener("click", function () { setDay(dayOffset - 1); });
+    $("dayInput").addEventListener("change", function () {
+      var v = $("dayInput").value.split("-");
+      if (v.length !== 3) return;
+      var d = new Date(+v[0], +v[1] - 1, +v[2]);
+      setDay(Math.round((dayStart(0) - d) / 86400000)); // hoy → últimas 24 h
+    });
+    $("dayInput").max = isoDay(dayStart(0));
+    $("dayInput").value = isoDay(dayStart(0));
   }
 
   function renderNight(rows, now) {
@@ -1997,7 +2047,8 @@
     });
     return ev;
   }
-  function renderChart(rows, now) {
+  // dayFrom: si se mira un día pasado, su 00:00 (y now = el 00:00 del día siguiente).
+  function renderChart(rows, now, dayFrom) {
     if (!window.echarts) return;
     if (!chart) {
       chart = echarts.init($("chart"), null, { renderer: "svg" }); // SVG: sale en la captura para compartir
@@ -2067,9 +2118,11 @@
     }
     // Con pocos datos, 24 h los dejaría en un hilo en el borde: se muestran las últimas 3 h hasta tener más.
     var recent = rows.filter(function (r) { return r[0] >= now - 24 * HOUR; });
-    var hours = recent.length && now - recent[0][0] <= 3 * HOUR + 2 * BUCKET ? 3 : 24;
-    $("chartTitle").textContent = "Batería y consumo · últimas " + hours + " horas";
-    var from = now - hours * HOUR, soc = [], pw = [], prev = null;
+    var hours = !dayFrom && recent.length && now - recent[0][0] <= 3 * HOUR + 2 * BUCKET ? 3 : 24;
+    var from = dayFrom || now - hours * HOUR, soc = [], pw = [], prev = null;
+    var dayHas = !dayFrom || rows.some(function (r) { return r[0] >= from; });
+    $("chartTitle").textContent = dayFrom ? "Batería y consumo · " + fmtDay(dayFrom) + (dayHas ? "" : " · sin datos")
+      : "Batería y consumo · últimas " + hours + " horas";
     var span0 = chartSpan;
     chartSpan = [from, now];
     // Zoom guardado: si el usuario miraba el final ("en directo"), el tramo se desplaza con el tiempo.
@@ -2100,7 +2153,7 @@
     var lastSoc = null, lastPw = null;
     for (var i = soc.length - 1; i >= 0; i--) if (soc[i][1] != null) { lastSoc = soc[i]; break; }
     for (var j = pw.length - 1; j >= 0; j--) if (pw[j][1] != null) { lastPw = pw[j]; break; }
-    var liveOk = lastSoc && now - lastSoc[0] < 5 * 60000; // el punto que late solo si hay datos recientes
+    var liveOk = !dayFrom && lastSoc && now - lastSoc[0] < 5 * 60000; // el punto que late solo si hay datos recientes
     // Apagones: línea vertical discontinua y etiqueta ("⚡ Se fue 00:10" en rojo, "🔌 Volvió 06:21" en azul).
     // En la APK los decide Java (GridDetector, con las lecturas de 10 s) y los guarda: los mismos que el aviso
     // y "Sin corriente". En el navegador (demo, Web Bluetooth) se calculan aquí con la regla vieja.
