@@ -190,6 +190,16 @@
   .chartHead .zoomReset { padding: 3px 10px; font-size: 12px; }
   /* Pellizcar y arrastrar sobre la gráfica la amplía o la mueve (no la página); el desplazamiento vertical sigue. */
   #chart { touch-action: pan-y; }
+  /* Gráfica a pantalla completa (idea de Jhonny, 30-dic-2026): botón ⛶ junto al «?». La tarjeta pasa a ocupar
+     toda la pantalla; el SOC queda como una franja fina arriba y la potencia ocupa el resto. Atrás/Escape la cierran. */
+  .maxBtn { margin-left: 2px; }
+  .maxBtn svg { width: 15px; height: 15px; }
+  body.chartMax { overflow: hidden; }
+  body.chartMax #chartCard { position: fixed; inset: 0; z-index: 30; margin: 0 !important; border-radius: 0;
+    display: flex; flex-direction: column; padding: 12px 16px 10px; animation: chartMaxIn .22s ease-out; }
+  body.chartMax #chart { flex: 1; height: auto; min-height: 0; }
+  @keyframes chartMaxIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { body.chartMax #chartCard { animation: none; } }
   /* Al girar la tablet, si algo es un instante más ancho que la pantalla (gráficas o el cielo aún con el
      ancho de antes), Chrome alejaba toda la página y se veía estrecha a la izquierda hasta volver a girar.
      Nada puede ensanchar la página (se recorta) y el viewport no deja alejar por debajo de 1 (minimum-scale). */
@@ -2198,6 +2208,9 @@
         color: e.kind === "out" ? "#f87171" : "#38bdf8", position: right ? "right" : "left" } };
     });
     var OUT_C = "#ef4444", BACK_C = "#38bdf8";
+    // Pantalla completa: el SOC es una franja fina (14 % del alto, mín. 50 px) y la potencia ocupa el resto.
+    var big = document.body.classList.contains("chartMax"), chH = $("chart").clientHeight || 380;
+    var stripH = Math.max(50, Math.round(chH * 0.14)), pTop = 24 + stripH + 14;
     chart.setOption({
       animation: true, animationDuration: 0, animationDurationUpdate: 250,
       textStyle: { fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif" },
@@ -2223,9 +2236,10 @@
       // Un rótulo por panel para que se entienda qué es cada uno.
       title: [
         { text: "Nivel de carga (SOC %)", left: 64, top: 0, textStyle: panelTitle },
-        { text: "Potencia (W):  ↑ entra · carga     ↓ sale · consumo", left: 64, top: "42%", textStyle: panelTitle }
+        { text: "Potencia (W):  ↑ entra · carga     ↓ sale · consumo", left: 64, top: big ? pTop : "42%", textStyle: panelTitle }
       ],
-      grid: [{ left: 64, right: 46, top: 24, height: "30%" }, { left: 64, right: 46, top: "47%", bottom: 64 }],
+      grid: big ? [{ left: 64, right: 46, top: 24, height: stripH }, { left: 64, right: 46, top: pTop + 24, bottom: 64 }]
+        : [{ left: 64, right: 46, top: 24, height: "30%" }, { left: 64, right: 46, top: "47%", bottom: 64 }],
       // Zoom como en un editor de vídeo: pellizcar o la rueda amplían; arrastrar mueve; abajo, la barra con asas.
       dataZoom: [
         { type: "inside", xAxisIndex: [0, 1, 2], filterMode: "none", minValueSpan: 20 * 60000, zoomOnMouseWheel: true,
@@ -2250,7 +2264,7 @@
         { type: "time", gridIndex: 1, min: from, max: now, show: false }
       ],
       yAxis: [
-        { type: "value", gridIndex: 0, min: 0, max: 100, interval: 25, axisLabel: { color: muted, formatter: "{value} %" },
+        { type: "value", gridIndex: 0, min: 0, max: 100, interval: big ? 50 : 25, axisLabel: { color: muted, formatter: "{value} %" },
           splitLine: { lineStyle: { color: grid } } },
         { type: "value", gridIndex: 1, axisLabel: { color: muted, formatter: "{value} W" }, splitLine: { lineStyle: { color: grid } } },
         { type: "value", gridIndex: 1, min: 0, max: 1, show: false }
@@ -2486,7 +2500,7 @@
       "Por la mañana pasa a llamarse «Anoche» y queda como resumen hasta el siguiente anochecer. Las horas del anochecer y el amanecer salen de tu provincia (campana → Lugar)."],
     chartCard: ["📈 Gráfica",
       "Arriba, el porcentaje de carga. Abajo, lo que entra en la batería (azul) y lo que sale (ámbar). Las franjas moradas son las noches y las líneas rojas y azules marcan cuándo se fue y volvió la corriente.",
-      "Pellizca con dos dedos para ampliar un rato y pulsa «↺ Ver todo» para volver. Los huecos son ratos en que la app estaba cerrada."],
+      "Pellizca con dos dedos para ampliar un rato y pulsa «↺ Ver todo» para volver. Con el botón de las cuatro flechas la ves a pantalla completa. Los huecos son ratos en que la app estaba cerrada."],
     cellsCard: ["🧩 Celdas",
       "El voltaje de cada celda de la batería, en milivoltios (mV). Arriba, la diferencia entre la más alta y la más baja: cuanto más pequeña, mejor equilibrada está la batería.",
       "Hasta 30 mV, muy bien (verde); hasta 80 mV, a vigilar (ámbar); más, revisa la batería (rojo). Es normal que la diferencia crezca al final de la carga o con la batería casi vacía."],
@@ -2563,6 +2577,7 @@
   function open_(id) { var el = $(id); return !el.hidden && !el.classList.contains("closing"); }
   function closeTopModal() {
     if (closeHelp()) return true; // primero el globo de ayuda, si hay
+    if (document.body.classList.contains("chartMax")) { toggleChartMax(); return true; }
     if (open_("updateCard")) closeUpdate();
     else if (open_("renameCard")) closeRename();
     else if (open_("keepCard")) closeKeep();
@@ -2576,6 +2591,29 @@
     return true;
   }
   window.mmBack = closeTopModal;
+
+  // ---- Gráfica a pantalla completa (botón ⛶ junto al «?» de la gráfica)
+  var MAX_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>';
+  var MIN_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></svg>';
+  var maxBtn = document.createElement("button");
+  maxBtn.className = "helpBtn maxBtn"; maxBtn.type = "button"; maxBtn.id = "chartMaxBtn";
+  $("chartCard").querySelector(".legend").appendChild(maxBtn);
+  function setMaxBtn(big) {
+    maxBtn.innerHTML = big ? MIN_SVG : MAX_SVG;
+    maxBtn.setAttribute("aria-label", big ? "Salir de pantalla completa" : "Ver la gráfica a pantalla completa");
+    maxBtn.title = maxBtn.getAttribute("aria-label");
+  }
+  function toggleChartMax() {
+    closeHelp();
+    var big = document.body.classList.toggle("chartMax");
+    setMaxBtn(big);
+    if (chart) chart.resize();
+    loadHistory(); // redibuja con el diseño nuevo (franja del SOC / dos paneles)
+  }
+  setMaxBtn(false);
+  maxBtn.addEventListener("click", toggleChartMax);
+  // Prueba en el navegador: ?demo&grande
+  if (/[?&]grande\b/.test(location.search)) setTimeout(toggleChartMax, 300);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeTopModal(); });
 
   // ---------------------------------------------------------------- actualizaciones (solo APK)
