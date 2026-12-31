@@ -1898,9 +1898,15 @@
       // El COLOR sigue la previsión del SOC al amanecer (no el ritmo de gasto, que daba rojo casi todas las
       // noches a primera hora): verde si llegas, ámbar si llegas justo (corte + 10), rojo solo si no llegas.
       var socNow = night[night.length - 1][1], socDawn, dawnTxt;
+      // Con la corriente de la calle puesta no se gasta batería: la previsión «no llegas» asustaba sin motivo
+      // (30-dic-2026: volvió la red a las 21:33 y seguía diciendo «corte a las 02:02» en rojo).
+      var gridNow = title !== "Anoche" && grid && (grid.state === "on" || grid.state === "back");
       if (title === "Anoche") {
         socDawn = socNow;
         dawnTxt = "de " + fmt(availKwh, 1) + " kWh · amaneciste con " + fmt(socDawn, 0) + " %";
+      } else if (gridNow) {
+        socDawn = 100; // color verde: ahora no corre peligro
+        dawnTxt = "de " + fmt(availKwh, 1) + " kWh · 🔌 con corriente de la calle";
       } else {
         var hoursLeft = Math.max(0, (nightEnd - now) / HOUR);
         socDawn = socNow - (avgW0 * hoursLeft) / (BATTERY_KWH * 1000) * 100;
