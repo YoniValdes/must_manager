@@ -10,6 +10,17 @@
  */
 window.CHANGELOG = [
   {
+    version: "0.26",
+    items: [
+      ["imp", "La app se entera mucho mejor de cuándo se va y cuándo llega la corriente, también de día con sol, y marca la hora exacta en la gráfica."],
+      ["new", "Gráfica: con ‹ 📅 › puedes ver cualquier día pasado, completo de 00:00 a 24:00."],
+      ["new", "Gráfica a pantalla completa: toca el botón de las cuatro flechas, junto al «?». Atrás la cierra."],
+      ["fix", "Autonomía: tras irse la corriente con la batería llena, ya no sale un número enorme (como 70 h)."],
+      ["fix", "«Esta noche» ya no dice «no llegas» cuando ha vuelto la corriente."],
+      ["imp", "Las asas de la barra de zoom de la gráfica se agarran mejor con el dedo."]
+    ]
+  },
+  {
     version: "0.25",
     items: [
       ["fix", "Gráfica: se marca «Se fue» también cuando la batería estaba llena, y su texto ya no se corta en el borde."],
